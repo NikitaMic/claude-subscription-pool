@@ -1,7 +1,7 @@
 # claude-subscription-pool
 
 [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) runs that hit a usage limit
-continue on your next Claude subscription, in the same session. List several Claude Pro, Max or Ultra
+continue on your next Claude subscription, in the same session. List multiple Claude Pro, Max or Ultra
 subscriptions: every run takes the first one that has room, and when it hits its 5-hour or weekly limit, the
 session resumes on the next. You also see every subscription's 5-hour and weekly usage, in your app or your terminal.
 
