@@ -358,7 +358,6 @@ export function createPool(options = {}) {
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, { once: true });
       const timer = setTimeout(abort, probeTimeoutMs);
-      timer.unref?.();
       let seen = false, error = null;
       try {
         const { query: sdkQuery } = await loadSdk();
