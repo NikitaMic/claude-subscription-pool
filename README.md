@@ -36,11 +36,8 @@ which subscription has room. This library does both:
 ## Install
 
 ```sh
-npm install --allow-git=all github:NikitaMic/claude-subscription-pool @anthropic-ai/claude-agent-sdk
+npm install claude-subscription-pool @anthropic-ai/claude-agent-sdk
 ```
-
-npm 12 installs from git only when allowed. To let `npm ci` (CI, Docker) install it too, put
-`allow-git=all` in your project's `.npmrc`.
 
 Make a token for each subscription with `claude setup-token` (signed in to that account), and list them
 in order of preference:

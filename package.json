@@ -1,6 +1,6 @@
 {
   "name": "claude-subscription-pool",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Claude Agent SDK runs that hit a usage limit continue on your next Claude subscription, in the same session. Pool multiple Pro, Max or Ultra accounts and see each one's 5-hour and weekly usage.",
   "type": "module",
   "exports": {
