@@ -1,10 +1,27 @@
-# claude-subs
+# claude-subscription-pool
 
-Use several Claude subscriptions from the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk).
-Every run takes the first subscription that has room. When one hits its usage limit, the run continues
-on the next one, in the same session. You can see each subscription's 5-hour and weekly usage.
+[Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk) runs that hit a usage limit
+continue on your next Claude subscription, in the same session. List several Claude Pro, Max or Ultra
+subscriptions: every run takes the first one that has room, and when it hits its 5-hour or weekly limit, the
+session resumes on the next. You also see every subscription's 5-hour and weekly usage, in your app or your terminal.
 
-<img src="docs/usage-view.png" alt="The usage view: three subscriptions with their 5-hour and weekly windows, in light and dark" width="720">
+<img src="docs/usage-view.png" alt="Usage view: three Claude subscriptions with their 5-hour and weekly usage limits and reset times, in light and dark mode" width="720">
+
+## The problem
+
+When a plan runs out, Claude Code stops with a message like one of these:
+
+```text
+You've hit your 5-hour limit · resets 5:30pm
+You've hit your weekly limit · resets Mon 12:00am
+5-hour limit reached ∙ resets 2am
+Claude AI usage limit reached
+```
+
+In an agent, bot or job queue built on the Agent SDK, the run ends there with a rate-limit error, and the work
+waits until the window resets, hours or days later. A second subscription doesn't help by itself: nothing moves
+the run over to it, and the SDK reports a plan's usage only on the replies of a running query, so you can't see
+which subscription has room. This library does both:
 
 - **Failover mid-run.** At a limit, the session is resumed on the next free subscription with a short
   "continue" prompt. Claude Code's limit notice and error result are dropped when the run moves on.
@@ -19,7 +36,7 @@ on the next one, in the same session. You can see each subscription's 5-hour and
 ## Install
 
 ```sh
-npm install --allow-git=all github:NikitaMic/claude-subs @anthropic-ai/claude-agent-sdk
+npm install --allow-git=all github:NikitaMic/claude-subscription-pool @anthropic-ai/claude-agent-sdk
 ```
 
 npm 12 installs from git only when allowed. To let `npm ci` (CI, Docker) install it too, put
@@ -40,11 +57,11 @@ Any number works, gaps are fine, and a repeated token counts once.
 ## Quick start
 
 ```js
-import { createPool, accountsFromEnv, fileStore, UsageLimitError } from 'claude-subs';
+import { createPool, accountsFromEnv, fileStore, UsageLimitError } from 'claude-subscription-pool';
 
 const pool = createPool({
   accounts: accountsFromEnv(),                  // the variables above
-  store: fileStore('./data/claude-subs.json'),  // remembers limits across restarts (optional)
+  store: fileStore('./data/claude-pool.json'),  // remembers limits across restarts (optional)
   defaultModel: 'opus',
 });
 
@@ -89,7 +106,7 @@ Serve the snapshot from your server:
 
 ```js
 import { createServer } from 'node:http';
-import { usageHandler } from 'claude-subs';
+import { usageHandler } from 'claude-subscription-pool';
 
 const usage = usageHandler(pool);   // GET: snapshot; POST: start a check, answers 202 at once
 createServer((req, res) => (req.url === '/api/claude-usage' ? usage(req, res) : app(req, res)));
@@ -101,12 +118,12 @@ no access control of its own, so mount it behind your app's auth.
 Show it in the page:
 
 ```html
-<script type="module" src="/claude-usage.js"></script>   <!-- serve node_modules/claude-subs/src/element.js -->
+<script type="module" src="/claude-usage.js"></script>   <!-- serve node_modules/claude-subscription-pool/src/element.js -->
 <claude-usage src="/api/claude-usage"></claude-usage>
 <claude-usage compact src="/api/claude-usage"></claude-usage>   <!-- one line per subscription, for a top bar -->
 ```
 
-The element has no imports, so you can serve it as it is or bundle it (`import 'claude-subs/element'`).
+The element has no imports, so you can serve it as it is or bundle it (`import 'claude-subscription-pool/element'`).
 It reloads every 60 s (`poll`), and every 2 s while a check runs. When opened, it asks Claude for fresh
 readings if one is older than 10 minutes or a window has reset since (`stale-after`, in minutes; `0` turns
 that off). `no-refresh` hides the button. Text color and font come from your page. The bar colors are
@@ -145,7 +162,7 @@ every change, for example to push it over SSE.
 ### CLI
 
 ```sh
-npx claude-subs --env-file .env
+npx claude-subscription-pool --env-file .env
 ```
 
 ```
@@ -209,6 +226,43 @@ The functions that read SDK messages are exported too: `detectLimit`, `detectAcc
 the default), always after the subscriptions (`'last'`, to pay per token once every plan is out), or
 never (`'never'`).
 
+## FAQ
+
+### How do I keep an agent running when it hits a Claude usage limit?
+
+Give the pool one token per subscription and call `pool.query()` where you called the SDK's `query()`
+([Quick start](#quick-start)). At a limit, the session resumes on the next subscription with a short "continue"
+prompt. When every subscription is out, it throws `UsageLimitError` with `retryAt`, when the first one frees up.
+
+### Can I use multiple Claude subscriptions with the Agent SDK?
+
+Yes. Make a token for each with `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`,
+`CLAUDE_CODE_OAUTH_TOKEN_2`, `_3` … in your order of preference. Each run gets exactly one of them in its env.
+
+### How do I check my Claude 5-hour and weekly usage programmatically?
+
+`pool.snapshot()` has every subscription's windows with their percent used and reset time, from the rate-limit
+data on each reply. `pool.refresh()` asks for fresh readings with one tiny Haiku request per subscription. From
+a shell, `npx claude-subscription-pool --json`. This works with `claude setup-token` tokens, which can't read the
+claude.ai usage endpoint.
+
+### Does a weekly Opus limit stop Sonnet runs?
+
+No. A weekly Opus limit (`seven_day_opus`) stops only Opus runs on that subscription; Sonnet and Haiku runs keep
+using it. The 5-hour and overall weekly limits stop every model.
+
+### Is this an account switcher for the `claude` CLI?
+
+No. It's a library for programs that run Claude through the Agent SDK: agents, bots, job queues, self-hosted
+tools. It doesn't change the account of an interactive Claude Code session. Its [CLI](#cli) shows the usage of
+every subscription either way.
+
+### Can I use it in a product other people use?
+
+Not with subscription tokens: Anthropic doesn't allow requests made for other people to go through Pro, Max or
+Ultra credentials ([Terms](#notes)). Such a product runs on API keys, and the pool takes those as accounts too
+(`{ apiKey }`).
+
 ## Notes
 
 - **Where usage comes from.** Anthropic sends a plan's windows as headers on every reply, and the SDK
@@ -221,10 +275,12 @@ never (`'never'`).
 - **Secrets.** An account's token is not enumerable (logging or `JSON.stringify` doesn't print it). The
   state file holds ids, readings and stops only, with mode 0600. Error messages are fixed words, because
   SDK errors can contain request headers.
-- **Terms.** Subscription tokens are for your own use. Anthropic allows using your subscription through
-  Claude Code and the Agent SDK for yourself, not offering claude.ai login to others
+- **Terms.** Subscription tokens are for your own use. Anthropic's plan limits assume ordinary, individual use
+  of Claude Code and the Agent SDK, and requests made on behalf of other people must not go through Pro, Max
+  or Ultra credentials: a product others use runs on API keys
   ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). Make sure your use fits
   Anthropic's terms.
+- **Not affiliated with Anthropic.** An independent open-source project, not made or endorsed by Anthropic.
 
 ## License
 

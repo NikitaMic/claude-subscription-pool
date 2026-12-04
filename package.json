@@ -1,7 +1,7 @@
 {
-  "name": "claude-subs",
+  "name": "claude-subscription-pool",
   "version": "0.1.0",
-  "description": "Use several Claude subscriptions from the Claude Agent SDK: runs move to the next one at a usage limit, and you see every subscription's 5-hour and weekly usage.",
+  "description": "Claude Agent SDK runs that hit a usage limit continue on your next Claude subscription, in the same session. Pool several Pro, Max or Ultra accounts and see each one's 5-hour and weekly usage.",
   "type": "module",
   "exports": {
     ".": {
@@ -15,7 +15,7 @@
     "./package.json": "./package.json"
   },
   "bin": {
-    "claude-subs": "src/cli.js"
+    "claude-subscription-pool": "src/cli.js"
   },
   "files": [
     "src",
@@ -43,16 +43,26 @@
     "claude-code",
     "claude-agent-sdk",
     "anthropic",
-    "subscription",
+    "claude-max",
+    "claude-pro",
+    "claude-subscription",
     "usage-limit",
     "rate-limit",
-    "failover"
+    "5-hour-limit",
+    "weekly-limit",
+    "failover",
+    "multiple-accounts",
+    "multi-account",
+    "account-switcher",
+    "usage-monitor",
+    "claude-usage",
+    "agent-sdk"
   ],
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/NikitaMic/claude-subs.git"
+    "url": "git+https://github.com/NikitaMic/claude-subscription-pool.git"
   },
-  "bugs": "https://github.com/NikitaMic/claude-subs/issues",
-  "homepage": "https://github.com/NikitaMic/claude-subs#readme",
+  "bugs": "https://github.com/NikitaMic/claude-subscription-pool/issues",
+  "homepage": "https://github.com/NikitaMic/claude-subscription-pool#readme",
   "license": "MIT"
 }

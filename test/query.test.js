@@ -8,7 +8,7 @@ const H = 3600e3;
 function setup(script, { tokens = ['main', 'second'], ...rest } = {}) {
   const now = clock();
   const { sdk, calls } = fakeSdk(script);
-  const pool = createPool({ accounts: tokens, sdk, now, probeDir: '/tmp/claude-subs-test-probe', ...rest });
+  const pool = createPool({ accounts: tokens, sdk, now, probeDir: '/tmp/claude-subscription-pool-test-probe', ...rest });
   return { pool, now, calls, runs: () => calls.filter((c) => !c.probe) };
 }
 const texts = (messages) => messages.filter((m) => m.type === 'assistant').map((m) => m.message.content[0].text);

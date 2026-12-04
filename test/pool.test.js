@@ -12,7 +12,7 @@ const info = (spec, extra) => windows(spec, extra).rate_limit_info;
 function setup(t, { script = {}, tokens = ['main', 'second', 'third'], ...rest } = {}) {
   const now = clock();
   const { sdk, calls } = fakeSdk(script);
-  const dir = mkdtempSync(join(tmpdir(), 'claude-subs-test-'));
+  const dir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const pool = createPool({ accounts: tokens, sdk, now, probeDir: join(dir, 'probe'), onError: (e) => { throw e; }, ...rest });
   const [main, second, third] = pool.accounts;

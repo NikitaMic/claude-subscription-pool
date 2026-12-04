@@ -15,7 +15,7 @@ const hang = ({ options }) => new Promise((resolve) => {
 });
 
 function setup(t, script, { tokens = ['main', 'second'], ...rest } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'claude-subs-refresh-'));
+  const dir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-refresh-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const now = clock();
   const { sdk, calls } = fakeSdk(script);

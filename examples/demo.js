@@ -39,7 +39,7 @@ const usage = usageHandler(pool);
 
 const page = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>claude-subs · usage view</title>
+<title>claude-subscription-pool · usage view</title>
 <script type="module" src="/claude-usage.js"></script>
 <style>
   * { box-sizing: border-box; }

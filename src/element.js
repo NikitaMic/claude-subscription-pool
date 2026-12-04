@@ -1,4 +1,4 @@
-// <claude-usage>: every Claude subscription's usage windows (5-hour, weekly …) from a claude-subs snapshot.
+// <claude-usage>: every Claude subscription's usage windows (5-hour, weekly …) from a pool snapshot.
 // A browser file with no imports: serve it as it is, or bundle it.
 //
 //   <script type="module" src="/claude-usage.js"></script>

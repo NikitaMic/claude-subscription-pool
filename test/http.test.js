@@ -15,7 +15,7 @@ test('GET answers with the snapshot; POST starts a check and answers at once', a
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   const { sdk } = fakeSdk({ main: async () => { await gate; return { messages: [windows({ five_hour: [0.59, START + 3600e3] })] }; } });
-  const pool = createPool({ accounts: ['main'], sdk, now: clock(), probeDir: '/tmp/claude-subs-test-probe' });
+  const pool = createPool({ accounts: ['main'], sdk, now: clock(), probeDir: '/tmp/claude-subscription-pool-test-probe' });
   const base = await serve(t, usageHandler(pool));
 
   const first = await fetch(base);

@@ -59,7 +59,7 @@ function warnOnce() {
   return (error) => {
     if (seen.has(error?.message)) return;
     seen.add(error?.message);
-    console.warn(`claude-subs: ${error?.message ?? error}`);
+    console.warn(`claude-subscription-pool: ${error?.message ?? error}`);
   };
 }
 
@@ -84,7 +84,7 @@ export function createPool(options = {}) {
     refreshIntervalMs = 30_000,
     probeModel = 'haiku',
     probeTimeoutMs = 60_000,
-    probeDir = join(tmpdir(), `claude-subs-${process.getuid?.() ?? 'probe'}`),
+    probeDir = join(tmpdir(), `claude-subscription-pool-${process.getuid?.() ?? 'probe'}`),
     probeEnv = process.env,
     slowdownMs = 10 * MINUTE,
     unknownLimitMs = HOUR,
@@ -290,7 +290,7 @@ export function createPool(options = {}) {
       else if (!loaded) {
         try { loaded = await import('@anthropic-ai/claude-agent-sdk'); } catch (error) {
           if (error?.code !== 'ERR_MODULE_NOT_FOUND') throw error;
-          throw new Error('claude-subs needs the Claude Agent SDK: npm install @anthropic-ai/claude-agent-sdk (or pass `sdk` to createPool).');
+          throw new Error('claude-subscription-pool needs the Claude Agent SDK: npm install @anthropic-ai/claude-agent-sdk (or pass `sdk` to createPool).');
         }
       }
       if (typeof loaded?.query !== 'function') throw new TypeError('`sdk` must be the Claude Agent SDK module, or a function that returns it.');

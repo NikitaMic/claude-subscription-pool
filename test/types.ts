@@ -9,7 +9,7 @@ import type { ClaudeUsageElement } from '../src/element.js';
 export async function usage(): Promise<void> {
   const pool: Pool = createPool({
     accounts: [...accountsFromEnv(process.env, { apiKey: 'last' }), 'sk-ant-oat01-x', { token: 't', label: 'Work' }, { apiKey: 'k', id: 'paid' }],
-    store: fileStore('./data/claude-subs.json'),
+    store: fileStore('./data/claude-pool.json'),
     defaultModel: 'opus',
     sdk: () => import('@anthropic-ai/claude-agent-sdk'),
   });

@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// claude-subs: the usage of every Claude subscription in the environment, in the terminal.
+// claude-subscription-pool: the usage of every Claude subscription in the environment, in the terminal.
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { accountsFromEnv, createPool, fileStore } from './index.js';
 
-const HELP = `claude-subs: the usage of every Claude subscription
+const HELP = `claude-subscription-pool: the usage of every Claude subscription
 
-Usage: claude-subs [options]
+Usage: claude-subscription-pool [options]
 
 Reads CLAUDE_CODE_OAUTH_TOKEN, CLAUDE_CODE_OAUTH_TOKEN_2, _3 … (labels from _<n>_LABEL) and asks
 each subscription for its current usage with one tiny Haiku request.
@@ -20,7 +20,7 @@ Options:
   -h, --help         show this help
   -v, --version      print the version`;
 
-const fail = (message) => { console.error(`claude-subs: ${message}`); process.exit(1); };
+const fail = (message) => { console.error(`claude-subscription-pool: ${message}`); process.exit(1); };
 
 let args;
 try {

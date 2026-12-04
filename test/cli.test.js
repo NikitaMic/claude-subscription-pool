@@ -12,7 +12,7 @@ const cli = new URL('../src/cli.js', import.meta.url).pathname;
 const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE_CODE_OAUTH_|ANTHROPIC_)/.test(k)));
 
 test('the CLI shows what a state file knows, by the tokens in an env file', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'claude-subs-cli-'));
+  const dir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-cli-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const envFile = join(dir, '.env'), state = join(dir, 'state.json');
   writeFileSync(envFile, 'CLAUDE_CODE_OAUTH_TOKEN=tok-a\nCLAUDE_CODE_OAUTH_TOKEN_2=tok-b\nCLAUDE_CODE_OAUTH_TOKEN_2_LABEL=Spare\n');
@@ -34,5 +34,5 @@ test('the CLI shows what a state file knows, by the tokens in an env file', asyn
 
 test('the CLI without tokens says how to get one', async () => {
   await assert.rejects(run('node', [cli, '--no-check'], { env: clean }), (error) => /claude setup-token/.test(error.stderr) && error.code === 1);
-  assert.match((await run('node', [cli, '--help'], { env: clean })).stdout, /Usage: claude-subs/);
+  assert.match((await run('node', [cli, '--help'], { env: clean })).stdout, /Usage: claude-subscription-pool/);
 });
