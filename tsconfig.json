@@ -1,0 +1,15 @@
+{
+  // `npm run typecheck`: the hand-written declarations, strictly, against how they are used
+  // (test/types.ts); then the JavaScript sources, loosely (tsconfig.src.json). Nothing is emitted.
+  "compilerOptions": {
+    "target": "es2023",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "lib": ["es2023", "dom"],
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": false
+  },
+  "include": ["src/*.d.ts", "test/types.ts"]
+}

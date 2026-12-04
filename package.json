@@ -1,0 +1,58 @@
+{
+  "name": "claude-subs",
+  "version": "0.1.0",
+  "description": "Use several Claude subscriptions from the Claude Agent SDK: runs move to the next one at a usage limit, and you see every subscription's 5-hour and weekly usage.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./element": {
+      "types": "./src/element.d.ts",
+      "default": "./src/element.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "claude-subs": "src/cli.js"
+  },
+  "files": [
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "typecheck": "tsc -p . && tsc -p tsconfig.src.json",
+    "demo": "node examples/demo.js"
+  },
+  "peerDependencies": {
+    "@anthropic-ai/claude-agent-sdk": ">=0.2.0"
+  },
+  "devDependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.316",
+    "@types/node": "^24.0.0",
+    "typescript": "^7.0.2"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "claude-agent-sdk",
+    "anthropic",
+    "subscription",
+    "usage-limit",
+    "rate-limit",
+    "failover"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NikitaMic/claude-subs.git"
+  },
+  "bugs": "https://github.com/NikitaMic/claude-subs/issues",
+  "homepage": "https://github.com/NikitaMic/claude-subs#readme",
+  "license": "MIT"
+}
