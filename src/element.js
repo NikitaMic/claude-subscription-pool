@@ -70,10 +70,13 @@ function ago(iso) {
   return `${Math.round(minutes / 1440)} d ago`;
 }
 
-// The snapshot as of now: a window whose reset has passed is empty, a stop that ended is over.
+// The snapshot as of now: a window whose reset has passed is empty, a stop that ended is over. Percent
+// goes into markup and styles unescaped, so it is made a whole number from 0 to 100 here.
 function current(account) {
   const now = Date.now();
-  const windows = account.windows.map((w) => (w.reset || (w.resetsAt && Date.parse(w.resetsAt) <= now) ? { ...w, percent: 0, reset: true, status: null } : w));
+  const windows = account.windows.map((w) => (w.reset || (w.resetsAt && Date.parse(w.resetsAt) <= now)
+    ? { ...w, percent: 0, reset: true, status: null }
+    : { ...w, percent: Math.min(100, Math.max(0, Math.round(number(w.percent, 0)))) }));
   const limited = account.state === 'limited' && (!account.limitedUntil || Date.parse(account.limitedUntil) > now);
   return { ...account, windows, state: limited ? 'limited' : account.state === 'limited' ? 'available' : account.state };
 }
@@ -102,6 +105,7 @@ export class ClaudeUsageElement extends HTMLElement {
   #failed = false;
   #timer = null;
   #autoAt = 0;
+  #loads = 0;
   #onVisible = () => { if (document.visibilityState === 'visible') this.#load({ auto: true }); };
 
   constructor() {
@@ -149,15 +153,20 @@ export class ClaudeUsageElement extends HTMLElement {
   async #load({ method = 'GET', auto = false } = {}) {
     if (!this.src) return;
     clearTimeout(this.#timer);
+    const load = ++this.#loads;
+    let data, failed = false;
     try {
       const response = await fetch(this.src, { method, headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      this.#failed = false;
-      this.data = await response.json();
+      data = await response.json();
     } catch {
-      this.#failed = true;
-      this.#render();
+      failed = true;
     }
+    // A later load started meanwhile (a poll and the button, say): its answer is newer, and it schedules the next.
+    if (load !== this.#loads) return;
+    this.#failed = failed;
+    if (failed) this.#render();
+    else this.data = data;
     if (auto && this.#stale()) { this.#autoAt = Date.now(); return this.#load({ method: 'POST' }); }
     this.#schedule();
   }
@@ -167,14 +176,15 @@ export class ClaudeUsageElement extends HTMLElement {
   #stale() {
     const minutes = number(this.getAttribute('stale-after'), 10);
     const plans = (this.#data?.accounts ?? []).filter((a) => a.kind === 'subscription');
-    if (!minutes || !plans.length || this.#data.checking || Date.now() - this.#autoAt < minutes * 6e4) return false;
+    if (!(minutes > 0) || !plans.length || this.#data.checking || Date.now() - this.#autoAt < minutes * 6e4) return false;
     return plans.some((a) => !a.readAt || Date.now() - Date.parse(a.readAt) > minutes * 6e4
       || a.windows.some((w) => w.resetsAt && Date.parse(w.resetsAt) <= Date.now()));
   }
 
   #schedule() {
     clearTimeout(this.#timer);
-    const seconds = this.#data?.checking ? 2 : number(this.getAttribute('poll'), 60);
+    const poll = number(this.getAttribute('poll'), 60); // 0 or less: never; else at least a second apart
+    const seconds = this.#data?.checking ? 2 : poll > 0 ? Math.max(poll, 1) : 0;
     if (!this.src || !seconds || !this.isConnected) return;
     this.#timer = setTimeout(() => (document.visibilityState === 'hidden' ? this.#schedule() : this.#load()), seconds * 1000);
   }

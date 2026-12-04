@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 const TOKEN_VAR = /^CLAUDE_CODE_OAUTH_TOKEN(?:_(\d+))?$/;
 const ID = /^[\w.-]{1,64}$/;
 // Every variable through which Claude Code could pick up a credential. Claude Code ranks an API key
-// above a subscription token, so a run must see exactly one; the other tokens stay out of reach of the
-// agent's own tools too.
+// above a subscription token, so a run must see exactly one, and the other tokens stay out of its
+// environment. (Not out of its reach: the agent runs as the same OS user, and can read what that user can.)
 const CREDENTIAL_VAR = /^(?:ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN)$|^CLAUDE_CODE_OAUTH_/;
 
 const fingerprint = (secret) => createHash('sha256').update(secret).digest('hex').slice(0, 8);

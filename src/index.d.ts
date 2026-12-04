@@ -152,7 +152,7 @@ export interface PoolOptions {
   probeModel?: string;
   /** Default 60 s. */
   probeTimeoutMs?: number;
-  /** Working and config directory of usage checks. Default: a folder in the OS temp dir. */
+  /** Working and config directory of usage checks; give one only you can open. Default: a private folder in the OS temp dir. */
   probeDir?: string;
   /** Base environment of usage checks. Default: process.env. */
   probeEnv?: Record<string, string | undefined>;
@@ -163,7 +163,7 @@ export interface PoolOptions {
   /** How long an account whose credential was refused sits out. Default 1 hour. */
   accountErrorMs?: number;
   now?: () => number;
-  /** Store and listener errors. Default: one console warning per message. */
+  /** Store, listener and usage-check errors. Default: one console warning per message. */
   onError?: (error: unknown) => void;
 }
 
@@ -202,7 +202,8 @@ export const DEFAULT_CONTINUE_PROMPT: string;
 
 export class UsageLimitError extends Error {
   readonly code: 'USAGE_LIMIT';
-  /** 'account' when the last account tried refused the credential. */
+  /** 'account' when the last account tried refused the credential. Either way, `retryAt` is now when another
+   * account is free but the run's streamed input can't move to it (`persistSession: false`). */
   readonly reason: 'limit' | 'account';
   readonly accountId: string | null;
   readonly limit: Limit | null;
@@ -218,7 +219,7 @@ export class NoAccountsError extends Error {
 
 // ---------- HTTP ----------
 
-/** GET: the snapshot. POST: starts a usage check, answers 202 at once. No access control of its own. */
+/** GET: the snapshot. POST: starts a usage check, answers 202 at once (403 when a browser marks it as from another site). No access control of its own. */
 export function usageHandler(pool: Pool, options?: { refresh?: boolean }): (req: IncomingMessage, res: ServerResponse) => void;
 
 // ---------- reading SDK messages ----------

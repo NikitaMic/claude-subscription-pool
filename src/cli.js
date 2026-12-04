@@ -14,6 +14,7 @@ each subscription for its current usage with one tiny Haiku request.
 Options:
   --env-file <path>  load variables from a .env file first (repeatable)
   --state <path>     a pool's state file: show its readings and limit stops, and keep the new ones
+                     (while that pool runs, add --no-check: the file is then only read)
   --no-check         show what is known without asking Claude (useful with --state)
   --model <name>     the model "in use" and limits are judged for (default: any)
   --json             print the snapshot as JSON

@@ -66,7 +66,9 @@ const page = `<!doctype html>
 </body></html>`;
 
 createServer((req, res) => {
-  const path = new URL(req.url, 'http://localhost').pathname;
+  // Only this machine's own names: a site that points its name at 127.0.0.1 can't read the view.
+  if (!/^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(req.headers.host ?? '')) return res.writeHead(421).end();
+  const path = (req.url ?? '/').split('?')[0];
   if (path === '/api/claude-usage') return usage(req, res);
   if (path === '/claude-usage.js') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' }); return res.end(element); }
   if (path === '/') { res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); return res.end(page); }

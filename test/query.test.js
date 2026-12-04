@@ -55,7 +55,26 @@ test('a run without a session to resume starts over on the next subscription; st
 
   const b = setup({ main: () => refusal(START + H), second: () => ({}) });
   async function* input() { yield { type: 'user', message: { role: 'user', content: 'hi' } }; }
-  await assert.rejects(collect(b.pool.query({ prompt: input(), options: { persistSession: false } })), UsageLimitError);
+  await assert.rejects(collect(b.pool.query({ prompt: input(), options: { persistSession: false } })), (error) => {
+    assert.ok(error instanceof UsageLimitError);
+    assert.match(error.message, /can't move to another one: streamed input/, 'not "every account is at a limit": one is free');
+    assert.equal(error.retryAt, START, 'another account can take a new run now');
+    return true;
+  });
+});
+
+test('a run stopped while the pool checks the plan that refused it is not moved on', async () => {
+  const controller = new AbortController();
+  const switches = [];
+  const { pool, runs } = setup({
+    // The refusal has no reset time, so the pool checks that plan; the caller stops the run meanwhile.
+    main: ({ probe }) => (probe ? (controller.abort(), {}) : { refused: true }),
+    second: () => ({}),
+  });
+  const out = await collect(pool.query({ prompt: 'p', options: { abortController: controller }, onSwitch: (e) => switches.push(e) }));
+  assert.deepEqual(runs().map((c) => c.credential), ['main']);
+  assert.deepEqual(switches, []);
+  assert.equal(out.at(-1).is_error, true, 'the run ends with its own result');
 });
 
 test('continuing a session drops the options that would start or fork another one', async () => {

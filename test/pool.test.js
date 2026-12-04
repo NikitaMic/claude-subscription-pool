@@ -194,3 +194,35 @@ test('handleLimit without a reset time asks that plan: its windows decide how lo
   assert.equal(e.pool.limitedUntil(e.pool.accounts[0].id), START + 10 * 60e3);
   await assert.rejects(e.pool.handleLimit('nope'), /Unknown account/);
 });
+
+test('account ids that are also names of object properties work like any other', (t) => {
+  const { dir } = setup(t);
+  const file = join(dir, 'odd-ids.json');
+  const ids = ['constructor', '__proto__', 'toString'];
+  const pool = createPool({ accounts: ids.map((id, i) => ({ token: `t${i}`, id })), store: fileStore(file), now: clock() });
+  for (const id of ids) pool.record(id, info({ five_hour: [0.25, START + H] }));
+  pool.markLimited('constructor', { until: START + H });
+  assert.deepEqual(pool.snapshot().accounts.map((a) => [a.id, a.state, a.windows[0]?.percent]),
+    [['constructor', 'limited', 25], ['__proto__', 'available', 25], ['toString', 'available', 25]]);
+  assert.equal(pool.pick().id, '__proto__');
+  const again = createPool({ accounts: ids.map((id, i) => ({ token: `t${i}`, id })), store: fileStore(file), now: clock() });
+  assert.equal(again.limitedUntil('constructor'), START + H, 'and come back from the state file');
+  assert.equal(again.snapshot().accounts[1].windows[0].percent, 25);
+});
+
+test('a loaded state leaves out readings the pool would not have written', () => {
+  const id = createPool({ accounts: ['main'] }).accounts[0].id;
+  const pool = createPool({ accounts: ['main'], now: clock(), store: { save() {}, load: () => ({ version: 1, accounts: { [id]: {
+    windows: {
+      five_hour: { utilization: 1.5, resetsAt: START + H, status: 'allowed', at: START },
+      seven_day: { utilization: -0.1, resetsAt: START + H, status: 'allowed', at: START },
+      seven_day_opus: { utilization: Infinity, resetsAt: START + H, status: 'allowed', at: START },
+      seven_day_sonnet: { utilization: 0.4, resetsAt: 'soon', status: { x: 1 }, at: START },
+    },
+    stops: { five_hour: { until: Infinity, soft: false }, seven_day: { until: START + H, soft: 'yes' } },
+  } } }) } });
+  const [account] = pool.snapshot().accounts;
+  assert.deepEqual(account.windows.map((w) => [w.id, w.percent, w.resetsAt, w.status]), [['seven_day_sonnet', 40, null, null]]);
+  assert.equal(account.state, 'limited', 'the stop with a time is kept, as a hard stop');
+  assert.equal(pool.limitedUntil(account.id), START + H);
+});

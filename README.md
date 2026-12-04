@@ -74,7 +74,10 @@ try {
 
 `pool.query()` takes the SDK's `{ prompt, options }`. It sets `options.env` to your env (`process.env`
 by default) without any credential variable, plus the chosen subscription's token. A run sees exactly
-one credential, and the agent's own tools can't read the other tokens.
+one credential: the other tokens are not in its environment. That is not a sandbox, though: the agent runs
+as your OS user and its tools can read what you can, such as your `.env` file or, on Linux, the environment
+your program started with (`/proc/<pid>/environ`). To keep the tokens from an agent that might be told to
+look for them, run it in Claude Code's sandbox, as another user or in a container.
 
 When it moves on, you get a second `system`/`init` message for the resumed session, and
 `onSwitch({ from, to, reason, limit, sessionId })` is called if you pass it. Change what the next
@@ -110,7 +113,8 @@ createServer((req, res) => (req.url === '/api/claude-usage' ? usage(req, res) : 
 ```
 
 It works as Express/Connect middleware too (`app.use('/api/claude-usage', usageHandler(pool))`). It has
-no access control of its own, so mount it behind your app's auth.
+no access control of its own, so mount it behind your app's auth. It refuses (403) a POST that a browser
+marks as coming from another site, so another page can't make your browser start checks.
 
 Show it in the page:
 
@@ -173,7 +177,8 @@ Subscription 2
 ```
 
 Times are in your locale. `--json` prints the snapshot as JSON. `--state <file>` reads and keeps a pool's state file, and
-`--no-check` shows what is known without asking Claude.
+`--no-check` shows what is known without asking Claude. A state file has one writer: while the pool that
+keeps it runs, add `--no-check`, which only reads it.
 
 ## Your own run loop
 
@@ -215,9 +220,9 @@ The functions that read SDK messages are exported too: `detectLimit`, `detectAcc
 | `defaultModel` | `null` | The model `pick()` and the snapshot's `inUse` judge limits for. `null` counts every limit. |
 | `sdk` | `import('@anthropic-ai/claude-agent-sdk')` | The SDK module, or a function that returns it. |
 | `refreshIntervalMs` | 30 s | Least time between two checks, unless forced. |
-| `probeModel`, `probeTimeoutMs`, `probeDir`, `probeEnv` | `'haiku'`, 60 s, a temp folder, `process.env` | The usage check's request. |
+| `probeModel`, `probeTimeoutMs`, `probeDir`, `probeEnv` | `'haiku'`, 60 s, a private temp folder, `process.env` | The usage check's request. `probeDir` is its working and config folder: give it one only you can open. |
 | `slowdownMs`, `unknownLimitMs`, `accountErrorMs` | 10 min, 1 h, 1 h | How long an account sits out in the cases above. |
-| `onError` | one warning per message | Store and listener errors. |
+| `onError` | one warning per message | Store, listener and usage-check errors. |
 
 `accountsFromEnv(env, { apiKey })` adds `ANTHROPIC_API_KEY` only when no token is set (`'fallback'`,
 the default), always after the subscriptions (`'last'`, to pay per token once every plan is out), or
@@ -271,7 +276,8 @@ Ultra credentials ([Terms](#notes)). Such a product runs on API keys, and the po
   that another account produced are dropped by the API instead of failing.
 - **Secrets.** An account's token is not enumerable (logging or `JSON.stringify` doesn't print it). The
   state file holds ids, readings and stops only, with mode 0600. Error messages are fixed words, because
-  SDK errors can contain request headers.
+  SDK errors can contain request headers. Each run's environment has one token, but the agent still runs
+  as your user ([Quick start](#quick-start)).
 - **Terms.** Subscription tokens are for your own use. Anthropic's plan limits assume ordinary, individual use
   of Claude Code and the Agent SDK, and requests made on behalf of other people must not go through Pro, Max
   or Ultra credentials: a product others use runs on API keys

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPool } from '../src/index.js';
@@ -65,15 +65,78 @@ test('checks run one at a time and at most every 30 seconds, unless forced', asy
   assert.equal(calls.length, 3);
 });
 
-test('a failed check shows fixed words, never what the SDK said', async (t) => {
+test('a failed check shows fixed words, never what the SDK said; the logs get its name', async (t) => {
+  const reported = [];
   const { pool } = setup(t, {
-    main: () => ({ throws: new Error('401 {"authorization":"Bearer sk-ant-oat01-secret"}') }),
+    main: () => ({ throws: Object.assign(new Error('401 {"authorization":"Bearer sk-ant-oat01-secret"}'), { name: 'APIError' }) }),
     second: () => ({}),
-  });
+  }, { onError: (e) => reported.push(e.message) });
   const snap = await pool.refresh();
   assert.deepEqual(snap.accounts.map((a) => a.error?.code), ['failed', 'no_data']);
   assert.doesNotMatch(JSON.stringify(snap), /secret|Bearer/);
   assert.match(snap.accounts[1].error.message, /no usage data/);
+  assert.deepEqual(reported, ['A usage check failed (APIError).']);
+});
+
+test('a check whose folder cannot be made says why in the logs', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-refresh-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'file'), '');
+  const reported = [];
+  const { pool, calls } = setup(t, { main: () => ({}) }, { tokens: ['main'], probeDir: join(dir, 'file', 'probe'), onError: (e) => reported.push(e.code) });
+  const snap = await pool.refresh();
+  assert.equal(snap.accounts[0].error.code, 'failed');
+  assert.equal(calls.length, 0);
+  assert.deepEqual(reported, ['ENOTDIR']);
+});
+
+test('a check stopped before it starts sends nothing', async (t) => {
+  const { pool, calls } = setup(t, { main: () => ({ messages: [windows({ five_hour: [0.1, START + H] })] }) }, { tokens: ['main'] });
+  const snap = await pool.refresh({ signal: AbortSignal.abort() });
+  assert.equal(calls.length, 0);
+  assert.equal(snap.accounts[0].error, null, 'not shown as a failure');
+});
+
+// The default folder of checks is in the temp folder, under a name anyone can guess.
+function inTemp(t) {
+  const temp = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-tmp-'));
+  const before = process.env.TMPDIR;
+  process.env.TMPDIR = temp;
+  t.after(() => { process.env.TMPDIR = before; if (before === undefined) delete process.env.TMPDIR; rmSync(temp, { recursive: true, force: true }); });
+  return { temp, shared: join(temp, `claude-subscription-pool-${process.getuid?.() ?? 'probe'}`) };
+}
+
+test('the default folder of checks is made private, or tightened when it is ours but open', { skip: !process.getuid }, async (t) => {
+  const { shared } = inTemp(t);
+  const { sdk, calls } = fakeSdk({ main: () => ({ messages: [windows({ five_hour: [0.1, START + H] })] }) });
+  await createPool({ accounts: ['main'], sdk, now: clock() }).refresh();
+  assert.equal(calls[0].options.cwd, shared);
+  assert.equal(calls[0].options.env.CLAUDE_CONFIG_DIR, shared);
+  assert.equal(statSync(shared).mode & 0o777, 0o700);
+
+  chmodSync(shared, 0o777);
+  await createPool({ accounts: ['main'], sdk, now: clock() }).refresh();
+  assert.equal(calls[1].options.cwd, shared);
+  assert.equal(statSync(shared).mode & 0o777, 0o700);
+});
+
+test('a default folder of checks that is not a private folder of ours is not used', { skip: !process.getuid }, async (t) => {
+  const { temp, shared } = inTemp(t);
+  // Someone else made it first: here, a link to their folder (a folder they own can't be made in a test).
+  const theirs = join(temp, 'theirs');
+  mkdirSync(theirs, { mode: 0o777 });
+  symlinkSync(theirs, shared);
+  const { sdk, calls } = fakeSdk({ main: () => ({ messages: [windows({ five_hour: [0.1, START + H] })] }) });
+  const pool = createPool({ accounts: ['main'], sdk, now: clock() });
+  const snap = await pool.refresh();
+  const used = calls[0].options.cwd;
+  assert.notEqual(used, shared);
+  assert.ok(lstatSync(shared).isSymbolicLink(), 'left as it was');
+  assert.equal(statSync(used).mode & 0o777, 0o700);
+  assert.equal(calls[0].options.env.CLAUDE_CONFIG_DIR, used);
+  assert.equal(snap.accounts[0].error, null);
+  await pool.close();
+  assert.equal(existsSync(used), false, 'its own folder goes on close()');
 });
 
 test('a refused token shows as such, and runs go around it', async (t) => {

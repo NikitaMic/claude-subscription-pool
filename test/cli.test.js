@@ -32,6 +32,17 @@ test('the CLI shows what a state file knows, by the tokens in an env file', asyn
   assert.deepEqual(json.accounts.map((a) => a.label), ['Subscription 1', 'Spare']);
 });
 
+test('the CLI leaves out a reading a damaged state file holds', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-cli-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const state = join(dir, 'state.json');
+  const id = createPool({ accounts: ['tok-a'] }).accounts[0].id;
+  writeFileSync(state, JSON.stringify({ version: 1, accounts: { [id]: { stops: {}, windows: {
+    five_hour: { utilization: 1.5, resetsAt: Date.now() + 3600e3, status: 'allowed', at: Date.now() } } } } }));
+  const { stdout } = await run('node', [cli, '--state', state, '--no-check'], { env: { ...clean, CLAUDE_CODE_OAUTH_TOKEN: 'tok-a', NO_COLOR: '1' } });
+  assert.match(stdout, /^Subscription 1 {2}in use\n {2}no reading yet/);
+});
+
 test('the CLI without tokens says how to get one', async () => {
   await assert.rejects(run('node', [cli, '--no-check'], { env: clean }), (error) => /claude setup-token/.test(error.stderr) && error.code === 1);
   assert.match((await run('node', [cli, '--help'], { env: clean })).stdout, /Usage: claude-subscription-pool/);

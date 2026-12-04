@@ -5,7 +5,7 @@
 // says is reached, until its reset). When every account is stopped, a run takes the one that frees up
 // first: readings age as the same plans are used in Claude Code and claude.ai, and a refused request
 // costs nothing and brings a fresh reading.
-import { mkdirSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { envFor, normalizeAccounts } from './accounts.js';
@@ -31,9 +31,12 @@ const ERROR_MESSAGES = {
 
 /** Thrown by `pool.query()` when no account can take the run now. `retryAt` (ms) is when one frees up. */
 export class UsageLimitError extends Error {
-  constructor({ accountId = null, reason = 'limit', limit = null, retryAt = null, sessionId = null } = {}) {
+  constructor({ accountId = null, reason = 'limit', limit = null, retryAt = null, sessionId = null, unmovable = false } = {}) {
     const when = retryAt ? ` The first one frees up at ${new Date(retryAt).toISOString()}.` : '';
-    super(`${reason === 'account' ? 'No Claude account can run now: the last one tried was refused.' : 'Every Claude account is at a usage limit.'}${when}`);
+    super(unmovable
+      ? `${reason === 'account' ? 'Anthropic refused this Claude account' : 'This Claude account is at a usage limit'}, and the run can't move to another one: `
+        + 'streamed input without a session to resume (persistSession: false) can\'t be sent again.'
+      : `${reason === 'account' ? 'No Claude account can run now: the last one tried was refused.' : 'Every Claude account is at a usage limit.'}${when}`);
     this.name = 'UsageLimitError';
     this.code = 'USAGE_LIMIT';
     Object.assign(this, { accountId, reason, limit, retryAt, sessionId });
@@ -49,7 +52,10 @@ export class NoAccountsError extends Error {
   }
 }
 
-const iso = (ms) => (typeof ms === 'number' && Number.isFinite(ms) ? new Date(ms).toISOString() : null);
+const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+const iso = (ms) => (finite(ms) ? new Date(ms).toISOString() : null);
+// State is keyed by account ids and window ids, which may be any word ('constructor', '__proto__' …).
+const dict = (entries = []) => Object.assign(Object.create(null), Object.fromEntries(entries));
 const toMs = (v) => (v instanceof Date ? v.getTime() : typeof v === 'string' ? Date.parse(v) : v);
 // 0.29 is 29%, not 28 (0.29 * 100 is 28.999…).
 const percentOf = (utilization) => Math.floor(Math.round(utilization * 1000) / 10);
@@ -63,15 +69,37 @@ function warnOnce() {
   };
 }
 
+// A loaded state keeps only what the pool itself would have written: a hand-edited or damaged
+// reading (a utilization of 5, or 1e400, which JSON reads as Infinity) is left out.
 function cleanState(loaded, ids) {
-  const state = { version: 1, accounts: {} };
+  const state = { version: 1, accounts: dict() };
   for (const [id, s] of Object.entries(loaded?.accounts ?? {})) {
     if (!ids.has(id) || !s || typeof s !== 'object') continue;
-    const windows = Object.fromEntries(Object.entries(s.windows ?? {}).filter(([, w]) => typeof w?.at === 'number'));
-    const stops = Object.fromEntries(Object.entries(s.stops ?? {}).filter(([, stop]) => typeof stop?.until === 'number'));
-    state.accounts[id] = { windows, stops };
+    const windows = Object.entries(s.windows ?? {})
+      .filter(([, w]) => finite(w?.at) && finite(w.utilization) && w.utilization >= 0 && w.utilization <= 1)
+      .map(([kind, w]) => [kind, {
+        utilization: w.utilization, resetsAt: finite(w.resetsAt) ? w.resetsAt : null,
+        status: typeof w.status === 'string' ? w.status.slice(0, 40) : null, at: w.at,
+      }]);
+    const stops = Object.entries(s.stops ?? {}).filter(([, stop]) => finite(stop?.until))
+      .map(([kind, stop]) => [kind, { until: stop.until, soft: stop.soft === true, at: finite(stop.at) ? stop.at : 0 }]);
+    state.accounts[id] = { windows: dict(windows), stops: dict(stops) };
   }
   return state;
+}
+
+// A folder only this user can open: made when missing, refused when it is a link or someone else's.
+function privateFolder(path) {
+  try {
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    const info = lstatSync(path);
+    if (!info.isDirectory()) return false;
+    const uid = process.getuid?.();
+    if (uid === undefined) return true; // Windows: the temp folder is the user's own
+    if (info.uid !== uid) return false;
+    if (info.mode & 0o077) chmodSync(path, 0o700);
+    return true;
+  } catch { return false; }
 }
 
 /** Create a pool. See the README for the options. */
@@ -84,7 +112,7 @@ export function createPool(options = {}) {
     refreshIntervalMs = 30_000,
     probeModel = 'haiku',
     probeTimeoutMs = 60_000,
-    probeDir = join(tmpdir(), `claude-subscription-pool-${process.getuid?.() ?? 'probe'}`),
+    probeDir = null,
     probeEnv = process.env,
     slowdownMs = 10 * MINUTE,
     unknownLimitMs = HOUR,
@@ -106,7 +134,21 @@ export function createPool(options = {}) {
 
   const idOf = (ref) => (typeof ref === 'string' ? ref : ref?.id);
   const accountOf = (ref) => byId.get(idOf(ref));
-  const slot = (id) => (state.accounts[id] ??= { windows: {}, stops: {} });
+  const slot = (id) => (state.accounts[id] ??= { windows: dict(), stops: dict() });
+
+  // A usage check runs Claude Code with this folder as its working and config folder. The default's
+  // name, in the shared temp folder, is easy to guess: someone else could make it first and read or
+  // plant what Claude Code keeps there. So it is used only while it is a private folder of ours; if it
+  // isn't, the pool makes one with a random name (removed on close()).
+  const sharedProbeDir = join(tmpdir(), `claude-subscription-pool-${process.getuid?.() ?? 'probe'}`);
+  let ownProbeDir = null;
+  function probeFolder() {
+    if (probeDir) { mkdirSync(probeDir, { recursive: true, mode: 0o700 }); return probeDir; }
+    if (ownProbeDir && privateFolder(ownProbeDir)) return ownProbeDir;
+    if (privateFolder(sharedProbeDir)) return sharedProbeDir;
+    ownProbeDir = mkdtempSync(join(tmpdir(), 'claude-subscription-pool-'));
+    return ownProbeDir;
+  }
 
   function save() {
     const t = now();
@@ -320,18 +362,23 @@ export function createPool(options = {}) {
         }
       } catch (error) { failure = error; }
       const { limit, accountError } = run;
-      if (signal?.aborted || (!limit && !accountError)) {
+      const stopped = !!(limit || accountError);
+      if (stopped && !signal?.aborted) {
+        if (accountError) markAccountError(account.id);
+        else await settle(account, runModel, limit, signal);
+      }
+      // Stopped by its caller, before or during the check that settle() may run: the run ends here.
+      if (signal?.aborted || !stopped) {
         if (failure) throw failure;
         yield* held;
         return;
       }
-      if (accountError) markAccountError(account.id);
-      else await settle(account, runModel, limit, signal);
       const { next, retryAt } = decide(runModel, tried);
       const sessionId = run.sessionId;
       const resumable = !!sessionId && runOptions.persistSession !== false;
-      if (!next || (!resumable && typeof prompt !== 'string')) {
-        throw new UsageLimitError({ accountId: account.id, reason: accountError ? 'account' : 'limit', limit, retryAt, sessionId });
+      const unmovable = !!next && !resumable && typeof prompt !== 'string';
+      if (!next || unmovable) {
+        throw new UsageLimitError({ accountId: account.id, reason: accountError ? 'account' : 'limit', limit, retryAt, sessionId, unmovable });
       }
       if (resumable) {
         // Every account shares the session: the next one resumes it where the limit stopped it.
@@ -357,24 +404,31 @@ export function createPool(options = {}) {
       controllers.add(controller);
       const abort = () => controller.abort();
       signal?.addEventListener('abort', abort, { once: true });
+      if (signal?.aborted) abort(); // an 'abort' that already happened fires no event
       const timer = setTimeout(abort, probeTimeoutMs);
       let seen = false, error = null;
       try {
         const { query: sdkQuery } = await loadSdk();
         if (controller.signal.aborted) throw new Error('aborted');
-        mkdirSync(probeDir, { recursive: true, mode: 0o700 });
+        const dir = probeFolder();
         const q = sdkQuery({ prompt: PROBE_PROMPT, options: {
-          cwd: probeDir, model: probeModel, systemPrompt: PROBE_PROMPT, tools: [], maxTurns: 1,
+          cwd: dir, model: probeModel, systemPrompt: PROBE_PROMPT, tools: [], maxTurns: 1,
           settingSources: [], persistSession: false, abortController: controller,
-          env: { ...envFor(account, probeEnv), CLAUDE_CONFIG_DIR: probeDir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' },
+          env: { ...envFor(account, probeEnv), CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1' },
         } });
         for await (const message of q) {
           if (message?.type === 'rate_limit_event') seen = record(account.id, message.rate_limit_info) || seen;
           if (detectAccountError(message)) error = 'account';
         }
         if (!seen && !error) error = 'no_data';
-      } catch {
+      } catch (caught) {
         error ??= controller.signal.aborted && !signal?.aborted && !closed ? 'timeout' : 'failed';
+        // The cause, for the logs. A system error (a folder that can't be made, a missing executable)
+        // names only a path; of any other error just its name or code, as SDK errors can hold headers.
+        if (error === 'failed' && !controller.signal.aborted) {
+          const cause = caught?.syscall ? caught : new Error(`A usage check failed (${caught?.code ?? caught?.name ?? 'unknown error'}).`);
+          try { onError(cause); } catch { /* a check never throws */ }
+        }
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener('abort', abort);
@@ -442,6 +496,7 @@ export function createPool(options = {}) {
     closed = true;
     for (const controller of controllers) controller.abort();
     await Promise.allSettled([...probes.values()]);
+    if (ownProbeDir) { try { rmSync(ownProbeDir, { recursive: true, force: true }); } catch { /* the OS cleans its temp folder */ } }
   }
 
   return Object.freeze({
